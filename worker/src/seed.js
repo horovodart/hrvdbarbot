@@ -56,6 +56,11 @@ export const TEAM_SEED = [
   "id": "752649265",
   "name": "—",
   "role": "member"
+ },
+ {
+  "id": "527797701",
+  "name": "Head of digital",
+  "role": "member"
  }
 ];
 export const RETURNS_SEED = [
