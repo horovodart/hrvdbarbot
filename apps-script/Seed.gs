@@ -61,6 +61,16 @@ var TEAM_SEED = [
     "id": "527797701",
     "name": "Head of digital",
     "role": "member"
+  },
+  {
+    "id": "606390003",
+    "name": "Digital",
+    "role": "member"
+  },
+  {
+    "id": "618370270",
+    "name": "Digital",
+    "role": "member"
   }
 ];
 
