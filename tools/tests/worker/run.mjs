@@ -10,7 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import crypto from "node:crypto";
 import path from "node:path";
 import worker, { _resetSeedMemo, localHour, tareForecast } from "../../../worker/src/index.js";
-import { SEED_VERSION, SEED } from "../../../worker/src/seed.js";
+import { SEED_VERSION, SEED, TEAM_SEED } from "../../../worker/src/seed.js";
 import { newApp } from "../server/gas-mock.mjs";
 import { compute } from "../front/harness.mjs";
 
@@ -201,7 +201,34 @@ await test("2b. человек, добавленный в команду в ко
   eq("2b.3 справочник товаров не переприменён — правка из приложения цела", katya.data?.products.aro05.name, "Имя из приложения");
   const q = w.env.DB.stats.queries;
   await w.must("list", {}, KATYA);
-  ok("2b.4 следующий вход команду из кода не сверяет заново", w.env.DB.stats.queries - q <= 6, `запросов ${w.env.DB.stats.queries - q}`);
+  ok("2b.4 следующий вход команду из кода не сверяет заново", w.env.DB.stats.queries - q <= 5, `запросов ${w.env.DB.stats.queries - q}`);
+});
+
+await test("2c. досылка команды: роль из кода, чужие права не трогаются, сбой записи не закрывает вход", async () => {
+  const w = world();
+  await w.must("list");
+  const member = TEAM_SEED.find((m) => m.role === "member");
+  const MEMBER = { id: Number(member.id), first_name: "Участник" };
+  w.env.DB.raw.prepare("DELETE FROM team WHERE tg_id = ?1").run(String(member.id));
+  w.env.DB.raw.prepare("UPDATE team SET role = 'member' WHERE tg_id = ?1").run(String(KATYA.id));   // понизили в базе
+  _resetSeedMemo();
+  ok("2c.1 вернувшийся участник входит", (await w.call("list", {}, MEMBER)).ok);
+  eq("2c.2 с ролью из кода, а не админом", w.env.DB.raw.prepare("SELECT role FROM team WHERE tg_id = ?1").get(String(member.id)).role, "member");
+  ok("2c.3 и админские действия ему закрыты", !(await w.call("export", {}, MEMBER)).ok);
+  eq("2c.4 роль, поменянную в базе, код не возвращает", w.env.DB.raw.prepare("SELECT role FROM team WHERE tg_id = ?1").get(String(KATYA.id)).role, "member");
+
+  // База отказывает в записи: Миша (он в базе) всё равно входит, а досылка повторяется на следующем запросе.
+  w.env.DB.raw.prepare("DELETE FROM team WHERE tg_id = ?1").run(String(member.id));
+  _resetSeedMemo();
+  const batch = w.env.DB.batch;
+  w.env.DB.batch = async (list) => {
+    if (list.some((s) => /INSERT OR IGNORE INTO team/.test(s.sql))) throw new Error("D1_ERROR: write failed");
+    return batch(list);
+  };
+  const misha = await w.call("list", {}, MISHA);
+  ok("2c.5 сбой записи команды не закрывает вход тем, кто уже в базе", misha.ok, misha.error);
+  w.env.DB.batch = batch;
+  ok("2c.6 после сбоя досылка повторяется и человек входит", (await w.call("list", {}, MEMBER)).ok);
 });
 
 /* ═════════════ 3. закупка ═════════════ */

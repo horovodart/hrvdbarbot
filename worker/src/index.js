@@ -457,13 +457,19 @@ let teamSynced = false;   // эта копия сервера команду у�
 
 async function ensureTeam(a) {
   if (teamSynced) return;
-  const known = new Set((await readTeam(a)).map((r) => String(r.tg_id).trim()));
-  const stmts = (TEAM_SEED || [])
-    .filter((m) => !known.has(String(m.id)))
-    .map((m) => a.env.DB.prepare('INSERT OR IGNORE INTO team (tg_id, name, role) VALUES (?1, ?2, ?3)')
-      .bind(String(m.id), m.name || '', m.role || 'admin'));
-  if (stmts.length) await a.env.DB.batch(stmts);
-  teamSynced = true;
+  // Сбой записи не должен закрывать вход всем остальным: склад важнее досылки команды.
+  // Флаг не ставим — следующий запрос попробует ещё раз.
+  try {
+    const known = new Set((await readTeam(a)).map((r) => String(r.tg_id).trim()));
+    const stmts = (TEAM_SEED || [])
+      .filter((m) => !known.has(String(m.id)))
+      .map((m) => a.env.DB.prepare('INSERT OR IGNORE INTO team (tg_id, name, role) VALUES (?1, ?2, ?3)')
+        .bind(String(m.id), m.name || '', m.role || 'admin'));
+    if (stmts.length) await a.env.DB.batch(stmts);
+    teamSynced = true;
+  } catch (e) {
+    console.error('Команда из кода не дописана:', e && e.message);
+  }
 }
 
 export function _resetSeedMemo() {
