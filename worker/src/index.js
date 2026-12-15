@@ -190,6 +190,7 @@ async function auth(a, initData) {
   const name = [user.first_name, user.last_name].map((x) => (x == null ? '' : String(x).trim())).filter(Boolean).join(' ')
     || String(user.username || '').trim() || id;
   await ensureSeed(a);   // на пустой базе сначала заводим команду из кода — иначе не пустит никого
+  await ensureTeam(a);   // и людей, добавленных в код позже, без новой версии справочника
   const rights = await access(a, id);
   if (!rights.allowed) fail('Тебя нет в списке команды (id ' + id + ')', 403);
   return { id, name, isAdmin: rights.admin };
@@ -448,8 +449,26 @@ async function ensureSeed(a) {
   a.props.SEED_VERSION = String(SEED_VERSION);
   seededVersion = String(SEED_VERSION);
 }
+/* Команда из кода (TEAM_SEED) доходит до базы всегда, а не только с новой версией справочника:
+   иначе человек, добавленный в Seed.gs без подъёма SEED_VERSION, не может войти, а подъём версии
+   заодно откатил бы правки товаров. Только досыпает недостающих — никого не удаляет и роли не
+   меняет. OR IGNORE: две копии сервера могут сверяться одновременно. */
+let teamSynced = false;   // эта копия сервера команду уже сверила
+
+async function ensureTeam(a) {
+  if (teamSynced) return;
+  const known = new Set((await readTeam(a)).map((r) => String(r.tg_id).trim()));
+  const stmts = (TEAM_SEED || [])
+    .filter((m) => !known.has(String(m.id)))
+    .map((m) => a.env.DB.prepare('INSERT OR IGNORE INTO team (tg_id, name, role) VALUES (?1, ?2, ?3)')
+      .bind(String(m.id), m.name || '', m.role || 'admin'));
+  if (stmts.length) await a.env.DB.batch(stmts);
+  teamSynced = true;
+}
+
 export function _resetSeedMemo() {
   seededVersion = null;
+  teamSynced = false;
 }
 
 /* ---------------- Telegram ---------------- */

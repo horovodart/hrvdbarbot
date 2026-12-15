@@ -188,6 +188,22 @@ await test("2a. новая версия справочника не откаты
   eq("2a.6 версия обновилась", w.env.DB.raw.prepare("SELECT value FROM props WHERE key='SEED_VERSION'").get().value, String(SEED_VERSION));
 });
 
+await test("2b. человек, добавленный в команду в коде без новой версии справочника, входит", async () => {
+  const w = world();
+  await w.must("list");
+  await w.must("updateProduct", { id: "aro05", patch: { name: "Имя из приложения" } });
+  // Как на боевом сервере: справочник этой версии уже применён, а человека из TEAM_SEED в базе нет.
+  w.env.DB.raw.prepare("DELETE FROM team WHERE tg_id = ?1").run(String(KATYA.id));
+  _resetSeedMemo();
+  const katya = await w.call("list", {}, KATYA);
+  ok("2b.1 входит без подъёма SEED_VERSION", katya.ok, katya.error);
+  eq("2b.2 записан в команду один раз", w.env.DB.raw.prepare("SELECT COUNT(*) AS n FROM team WHERE tg_id = ?1").get(String(KATYA.id)).n, 1);
+  eq("2b.3 справочник товаров не переприменён — правка из приложения цела", katya.data?.products.aro05.name, "Имя из приложения");
+  const q = w.env.DB.stats.queries;
+  await w.must("list", {}, KATYA);
+  ok("2b.4 следующий вход команду из кода не сверяет заново", w.env.DB.stats.queries - q <= 6, `запросов ${w.env.DB.stats.queries - q}`);
+});
+
 /* ═════════════ 3. закупка ═════════════ */
 await test("3. закупка: цены с чека, словарь, защита от дубля", async () => {
   const w = world();
